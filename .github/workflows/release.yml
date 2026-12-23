@@ -56,6 +56,8 @@ jobs:
 
       - name: Build native shell (Tauri)
         working-directory: src-tauri
+        env:
+          RUSTFLAGS: "-C link-arg=-lstdc++"
         run: |
           cargo build --release --features priority || true
 

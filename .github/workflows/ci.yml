@@ -59,6 +59,8 @@ jobs:
 
       - name: Build Tauri (Rust)
         working-directory: src-tauri
+        env:
+          RUSTFLAGS: "-C link-arg=-lstdc++"
         run: |
           # Build the native shell enabling best-effort priority escalation where supported
           cargo build --release --features priority
@@ -171,6 +173,8 @@ jobs:
 
       - name: Run Rust tests with ring-ffi feature
         working-directory: src-tauri
+        env:
+          RUSTFLAGS: "-C link-arg=-lstdc++"
         run: |
           cargo test --features "ring-ffi" --tests --verbose
 

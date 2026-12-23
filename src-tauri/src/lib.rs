@@ -5,14 +5,9 @@ fn try_raise_process_priority() {
     // Best-effort: raise current thread/process priority on supported platforms
     // to reduce audio/glitch risk on desktop systems. This is intentionally
     // non-fatal: if the crate or syscall is unavailable the function returns.
-    if let Err(_) = (|| {
-        use thread_priority::{set_current_thread_priority, ThreadPriority};
-        // Try to set the highest available priority for the current thread
-        set_current_thread_priority(ThreadPriority::Max)?;
-        Ok(())
-    })() {
-        // ignore failures
-    }
+    use thread_priority::{set_current_thread_priority, ThreadPriority};
+    // Best-effort; ignore unsupported platform/capability errors.
+    let _ = set_current_thread_priority(ThreadPriority::Max);
 }
 
 #[cfg(not(feature = "priority"))]
