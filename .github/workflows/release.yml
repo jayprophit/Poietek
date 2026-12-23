@@ -22,7 +22,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
 
       - name: Install Node dependencies
-        working-directory: Poietek-Studio
+        working-directory: .
         run: npm ci --silent
 
       - name: Install Rust toolchain
@@ -31,28 +31,28 @@ jobs:
           toolchain: stable
 
       - name: Build web frontend
-        working-directory: Poietek-Studio
+        working-directory: .
         run: npm run build
 
       - name: Build native-core (C++)
         run: |
-          mkdir -p Poietek-Studio/native-core/build
-          cd Poietek-Studio/native-core/build
+          mkdir -p native-core/build
+          cd native-core/build
           cmake .. -DCMAKE_BUILD_TYPE=Release
           cmake --build . --config Release
 
       - name: Run native-core tests
         run: |
-          cd Poietek-Studio/native-core/build
+          cd native-core/build
           ctest --output-on-failure
 
       - name: Build native shell (Tauri)
-        working-directory: Poietek-Studio/src-tauri
+        working-directory: src-tauri
         run: |
           cargo build --release --features priority || true
 
       - name: Tauri bundle (produce installers)
-        working-directory: Poietek-Studio
+        working-directory: .
         run: npm run native:build --if-present
 
       - name: Collect artifacts
@@ -60,9 +60,9 @@ jobs:
         with:
           name: release-artifacts-${{ matrix.os }}
           path: |
-            Poietek-Studio/dist
-            Poietek-Studio/src-tauri/target/release/bundle
-            Poietek-Studio/native-core/build
+            dist
+            src-tauri/target/release/bundle
+            native-core/build
 
   create-github-release:
     needs: release-build
@@ -87,6 +87,6 @@ jobs:
         uses: actions/upload-release-asset@v1
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: Poietek-Studio/src-tauri/target/release/bundle || Poietek-Studio/src-tauri/target/release/bundle/**
+          asset_path: src-tauri/target/release/bundle || src-tauri/target/release/bundle/**
           asset_name: poietek-bundles-${{ github.ref }}.zip
           asset_content_type: application/zip
