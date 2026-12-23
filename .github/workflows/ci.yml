@@ -63,7 +63,7 @@ jobs:
           RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-lstdc++' || '' }}
         run: |
           # Build the native shell enabling best-effort priority escalation where supported
-          cargo build --release --features priority
+          cargo build --release ${{ runner.os == 'Linux' && '--features priority' || '' }}
 
       - name: Install CMake and build native-core
         if: always()

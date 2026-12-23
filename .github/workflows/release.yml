@@ -59,7 +59,7 @@ jobs:
         env:
           RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-lstdc++' || '' }}
         run: |
-          cargo build --release --features priority || true
+          cargo build --release ${{ runner.os == 'Linux' && '--features priority' || '' }} || true
 
       - name: Tauri bundle (produce installers)
         working-directory: .
