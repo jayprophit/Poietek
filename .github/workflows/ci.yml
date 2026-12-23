@@ -60,7 +60,7 @@ jobs:
       - name: Build Tauri (Rust)
         working-directory: src-tauri
         env:
-          RUSTFLAGS: "-C link-arg=-lstdc++"
+          RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-lstdc++' || '' }}
         run: |
           # Build the native shell enabling best-effort priority escalation where supported
           cargo build --release --features priority
