@@ -1,6 +1,7 @@
 #include "poietek/poietek_dsp.h"
 
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <vector>
 
