@@ -79,3 +79,15 @@ test("imported project persists, supports save/reopen, undo/redo and failed asse
   assert.throws(() => importer.applyUbImportPlan(plan, { resolveAsset: () => asset(), verifyAsset: () => false }), /asset verification failed/);
   assert.throws(() => importer.applyUbImportPlan({ ...plan, writeBackAllowed: true }), /write-back must remain disabled/);
 });
+
+test("canonical import independently rejects malformed or duplicate plan data", () => {
+  const {plan}=buildUbImportPlan(JSON.stringify(ubSession()));
+  const options={resolveAsset:()=>asset()};
+  for(const tempoBpm of [19,301]) assert.throws(()=>importer.applyUbImportPlan({...plan,tempoBpm},options),/invalid tempo/);
+  assert.throws(()=>importer.applyUbImportPlan({...plan,planDigestSha256:"invalid"},options),/malformed plan digest/);
+  const optional={id:"missing",bytes:null,required:false};
+  assert.throws(()=>importer.applyUbImportPlan({...plan,assets:[optional,optional]},{}),/duplicate asset/);
+  assert.throws(()=>importer.applyUbImportPlan({...plan,midiEvents:[...plan.midiEvents,...plan.midiEvents]},options),/duplicate MIDI/);
+  assert.throws(()=>importer.applyUbImportPlan({...plan,pads:[...plan.pads,...plan.pads]},options),/duplicate pad/);
+  assert.throws(()=>importer.applyUbImportPlan({...plan,midiEvents:[{...plan.midiEvents[0],trackId:"missing"}]},options),/invalid or duplicate MIDI/);
+});
