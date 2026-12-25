@@ -29,6 +29,7 @@ function isRecord(value) {
 }
 
 export function parseUbSession(text) {
+  if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > 32 * 1024 * 1024) throw new Error("ub-session: invalid input or size limit exceeded");
   let session;
   try {
     session = JSON.parse(text);
@@ -48,7 +49,7 @@ export function parseUbSession(text) {
   const reports = [
     report(
       "ub.session.import",
-      "available",
+      session.valid === true ? "available" : "unavailable",
       {
         schema: session.schema,
         sessionId: session.session_id,
@@ -56,17 +57,15 @@ export function parseUbSession(text) {
         valid: session.valid === true,
         bridge: UB_SESSION_BRIDGE_VERSION,
       },
-      null,
-      `Imported UB session ${session.session_id} (${session.tracks.length} tracks).`,
+      session.valid === true ? null : "INVALID_SESSION",
+      `Observed UB session ${session.session_id} (${session.tracks.length} tracks).`,
     ),
     report(
       "ub.session.writeback",
-      session.write_back_enabled === true ? "available" : "unavailable",
-      { writeBackEnabled: session.write_back_enabled === true },
-      session.write_back_enabled === true ? null : "WRITEBACK_DISABLED",
-      session.write_back_enabled === true
-        ? "Session allows write-back."
-        : "Session is read-only; write-back disabled at source.",
+      "unavailable",
+      { writeBackEnabled: false, sourceRequestsWriteBack: session.write_back_enabled === true },
+      "WRITEBACK_DISABLED",
+      "Poietek integration is read-only.",
     ),
   ];
   return { session, reports };
@@ -132,6 +131,10 @@ export function buildUbImportPlan(text) {
     throw new Error("ub-session: tempo_bpm outside supported range 20..300");
   }
   if (!Array.isArray(session.tracks)) throw new Error("ub-session: missing tracks array");
+  for (const [key, limit] of Object.entries({tracks: 10000, assets: 100000, pads: 100000, midi_events: 100000})) {
+    if (session[key] === undefined && key !== "tracks") continue;
+    if (!Array.isArray(session[key]) || session[key].length > limit) throw new Error(`ub-session: invalid ${key} collection or limit exceeded`);
+  }
   const tracks = [];
   const trackIds = new Set();
   for (const [index, track] of session.tracks.entries()) {
@@ -154,7 +157,7 @@ export function buildUbImportPlan(text) {
     }
     if (assetIds.has(asset.id)) throw new Error(`ub-session: duplicate asset id ${asset.id}`);
     assetIds.add(asset.id);
-    if (asset.bytes !== undefined && (!isFiniteNumber(asset.bytes) || asset.bytes < 0)) {
+    if (asset.bytes !== undefined && (!Number.isSafeInteger(asset.bytes) || asset.bytes < 0)) {
       throw new Error(`ub-session: invalid asset bytes for ${asset.id}`);
     }
     // source_path is intentionally omitted: it is historical evidence, never a live path.
@@ -182,19 +185,23 @@ export function buildUbImportPlan(text) {
     });
   }
   const midiEvents = [];
+  const eventIds = new Set();
   for (const [index, ev] of (Array.isArray(session.midi_events) ? session.midi_events : []).entries()) {
     if (!isRecord(ev) || !Number.isInteger(ev.channel) || ev.channel < 1 || ev.channel > 16 ||
         !Number.isInteger(ev.note) || ev.note < 0 || ev.note > 127 ||
         !Number.isInteger(ev.velocity) || ev.velocity < 0 || ev.velocity > 127 ||
-        !isFiniteNumber(ev.tick) || ev.tick < 0 ||
-        !isFiniteNumber(ev.duration_ticks) || ev.duration_ticks < 0) {
+        !Number.isSafeInteger(ev.tick) || ev.tick < 0 ||
+        !Number.isSafeInteger(ev.duration_ticks) || ev.duration_ticks < 0) {
       throw new Error(`ub-session: invalid midi event at index ${index}`);
     }
     if (ev.track_id !== undefined && !trackIds.has(ev.track_id)) {
       throw new Error(`ub-session: midi event references unknown track ${ev.track_id}`);
     }
+    const id = typeof ev.id === "string" && ev.id ? ev.id : `ev-${index}`;
+    if (eventIds.has(id)) throw new Error("ub-session: duplicate midi event id");
+    eventIds.add(id);
     midiEvents.push({
-      id: typeof ev.id === "string" ? ev.id : `ev-${index}`,
+      id,
       trackId: ev.track_id ?? null,
       channel: ev.channel, note: ev.note, velocity: ev.velocity,
       tick: ev.tick, durationTicks: ev.duration_ticks,
