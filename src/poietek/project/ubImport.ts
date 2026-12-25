@@ -72,10 +72,12 @@ export function applyUbImportPlan(plan: UbImportPlan, options: UbImportOptions =
   if (!plan || plan.schema !== "poietek.ub-import-plan/v1") throw new UbImportError("UbImportError: unsupported import-plan schema");
   if (plan.writeBackAllowed !== false) throw new UbImportError("UbImportError: write-back must remain disabled for UB imports");
   if (typeof plan.sessionId !== "string" || !plan.sessionId) throw new UbImportError("UbImportError: sessionId required");
-  if (!Number.isFinite(plan.tempoBpm) || plan.tempoBpm <= 0) throw new UbImportError("UbImportError: invalid tempo");
+  if (!Number.isFinite(plan.tempoBpm) || plan.tempoBpm < 20 || plan.tempoBpm > 300) throw new UbImportError("UbImportError: invalid tempo");
   if (!Array.isArray(plan.tracks) || !Array.isArray(plan.assets) || !Array.isArray(plan.pads) || !Array.isArray(plan.midiEvents)) {
     throw new UbImportError("UbImportError: malformed plan collections");
   }
+  if (plan.tracks.length > 10000 || plan.assets.length > 100000 || plan.pads.length > 100000 || plan.midiEvents.length > 100000) throw new UbImportError("UbImportError: collection limit exceeded");
+  if (typeof plan.planDigestSha256 !== "string" || !/^[a-f0-9]{64}$/.test(plan.planDigestSha256)) throw new UbImportError("UbImportError: malformed plan digest");
   let project = createBlankProject(`UB Import — ${plan.sessionId}`, options.sampleRate ?? 48000);
   project = { ...project, tempoMap: [{ tick: 0, bpm: plan.tempoBpm }], tracks: [] };
 
@@ -87,8 +89,11 @@ export function applyUbImportPlan(plan: UbImportPlan, options: UbImportOptions =
   }
 
   const resolved = new Map<string, Asset>();
+  const descriptorIds = new Set<string>();
   for (const desc of plan.assets) {
-    if (!desc || typeof desc.id !== "string" || !desc.id || resolved.has(desc.id)) throw new UbImportError("UbImportError: invalid or duplicate asset descriptor");
+    if (!desc || typeof desc.id !== "string" || !desc.id || descriptorIds.has(desc.id)) throw new UbImportError("UbImportError: invalid or duplicate asset descriptor");
+    descriptorIds.add(desc.id);
+    if (typeof desc.required !== "boolean" || (desc.bytes !== null && (!Number.isSafeInteger(desc.bytes) || desc.bytes < 0))) throw new UbImportError("UbImportError: invalid asset descriptor metadata");
     const asset = options.resolveAsset ? options.resolveAsset(desc) : null;
     if (!asset) {
       if (desc.required) throw new UbImportError(`UbImportError: required asset unresolved: ${desc.id}`);
@@ -102,6 +107,16 @@ export function applyUbImportPlan(plan: UbImportPlan, options: UbImportOptions =
     project.assets.push(asset);
   }
 
+  const eventIds = new Set<string>();
+  for (const ev of plan.midiEvents) {
+    if (!ev || typeof ev.id !== "string" || !ev.id || eventIds.has(ev.id) || (ev.trackId !== null && !trackIds.has(ev.trackId)) || !Number.isInteger(ev.channel) || ev.channel < 1 || ev.channel > 16 || !Number.isInteger(ev.note) || ev.note < 0 || ev.note > 127 || !Number.isInteger(ev.velocity) || ev.velocity < 0 || ev.velocity > 127 || !Number.isSafeInteger(ev.tick) || ev.tick < 0 || !Number.isSafeInteger(ev.durationTicks) || ev.durationTicks < 0) throw new UbImportError("UbImportError: invalid or duplicate MIDI event");
+    eventIds.add(ev.id);
+  }
+  const padIndices = new Set<number>();
+  for (const pad of plan.pads) {
+    if (!pad || !Number.isSafeInteger(pad.index) || pad.index < 0 || padIndices.has(pad.index) || !Number.isSafeInteger(pad.index * project.settings.ppq)) throw new UbImportError("UbImportError: invalid or duplicate pad index");
+    padIndices.add(pad.index);
+  }
   // Place pad audio references on an audio track; canonical project schema currently
   // has audio clips only, so MIDI events/pad mappings are preserved in extensions below.
   const padsWithAsset = plan.pads.filter(p => p.assetId !== null);
@@ -115,7 +130,7 @@ export function applyUbImportPlan(plan: UbImportPlan, options: UbImportOptions =
       if (!Number.isInteger(pad.index) || pad.index < 0) throw new UbImportError("UbImportError: invalid pad index");
       const asset = resolved.get(pad.assetId as string);
       if (!asset) throw new UbImportError(`UbImportError: pad references unresolved asset ${pad.assetId}`);
-      if (asset.durationSeconds === null || asset.durationSeconds <= 0) {
+      if (asset.durationSeconds === null || !Number.isFinite(asset.durationSeconds) || asset.durationSeconds <= 0) {
         throw new UbImportError(`UbImportError: audio asset ${asset.id} requires positive durationSeconds`);
       }
       project = addAudioClip({
