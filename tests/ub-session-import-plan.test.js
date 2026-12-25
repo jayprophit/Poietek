@@ -49,3 +49,26 @@ describe("Universal Bridge import plan", () => {
     assert.equal(wb.reasonCode, "WRITEBACK_DISABLED");
   });
 });
+
+describe("UB import boundary regression", () => {
+  it("never grants write-back from source flags and reports invalid sessions unavailable", () => {
+    const { reports } = parseUbSession(JSON.stringify(syntheticSession({valid:false,write_back_enabled:true})));
+    assert.equal(reports.find(r=>r.capabilityId==="ub.session.import").state,"unavailable");
+    assert.equal(reports.find(r=>r.capabilityId==="ub.session.writeback").state,"unavailable");
+  });
+  it("rejects malformed collections and oversized inputs", () => {
+    for (const key of ["assets","pads","midi_events"]) {
+      assert.throws(()=>buildUbImportPlan(JSON.stringify(syntheticSession({[key]:{}}))),/collection/);
+    }
+    assert.throws(()=>buildUbImportPlan(JSON.stringify(syntheticSession({midi_events:Array(100001).fill(null)}))),/limit/);
+    assert.throws(()=>parseUbSession(" ".repeat(32*1024*1024+1)),/size limit/);
+  });
+  it("rejects fractional bytes, unsafe timing and duplicate event IDs", () => {
+    assert.throws(()=>buildUbImportPlan(JSON.stringify(syntheticSession({assets:[{id:"a1",bytes:1.5}]}))),/asset bytes/);
+    const event=syntheticSession().midi_events[0];
+    for(const tick of [0.5,Number.MAX_SAFE_INTEGER+1]) {
+      assert.throws(()=>buildUbImportPlan(JSON.stringify(syntheticSession({midi_events:[{...event,tick}]}))),/invalid midi/);
+    }
+    assert.throws(()=>buildUbImportPlan(JSON.stringify(syntheticSession({midi_events:[event,event]}))),/duplicate midi/);
+  });
+});
